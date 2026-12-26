@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Fieldwise | Field assistant</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="shade"></div>
+    <aside>
+      <div class="brand">
+        <svg width="37" height="37" viewBox="0 0 36 36">
+          <g fill="#d5f5a1">
+            <path d="M2 4h13q4 0 4 4v10H9Q2 18 2 11Z" />
+            <path d="M22 4h12v5q0 9-12 9Z" />
+            <path d="M2 21h17v2L2 35Z" />
+          </g></svg
+        >Fieldwise<button
+          id="closeNav"
+          aria-label="Close menu"
+          data-i="x"
+        ></button>
+      </div>
+      <button id="new"><i data-i="plus"></i>New chat</button>
+      <nav>
+        <button id="library">
+          <i data-i="files"></i>Knowledge base<span id="count">9</span></button
+        ><button id="tasks">
+          <i data-i="list-checks"></i>Visit tasks<span
+            id="nTasks"
+          ></span></button
+        ><button id="models"><i data-i="cpu"></i>AI models</button>
+      </nav>
+      <div class="caption">Recent chats</div>
+      <div id="history"></div>
+      <div class="bottom">
+        <button id="guide"><i data-i="circle-help"></i>How it works</button>
+        <div class="profile">
+          <b>SL</b>
+          <div>Sameer Lokwani<small>Portfolio demo</small></div>
+        </div>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <button id="menu" aria-label="Open menu" data-i="panel-left"></button
+        ><strong>Field assistant</strong>
+        <div class="space"></div>
+        <button id="status" aria-label="AI settings">
+          <em></em><span>Local search</span></button
+        ><label
+          ><i data-i="languages"></i
+          ><select aria-label="Response language" id="lang">
+            <option>English</option>
+            <option>हिन्दी</option>
+            <option>Hinglish</option>
+          </select></label
+        >
+      </header>
+      <div id="viewport">
+        <div class="container">
+          <section id="home">
+            <div class="hero">
+              <svg id="terrain" viewBox="0 0 400 190" aria-hidden="true"></svg>
+              <div class="tag"><i data-i="compass"></i> FIELD OPERATIONS</div>
+              <h1>How can I help<br />in the <span>field today?</span></h1>
+              <p>
+                Ask about a visit, explore a document or plan your next step.
+              </p>
+            </div>
+            <div class="suggestions">
+              <button id="sample">
+                <i data-i="map-pin"></i><b>Resolve a GPS issue</b
+                ><small>My pin is in the wrong place</small></button
+              ><button id="attach">
+                <i data-i="file-text"></i><b>Chat with a PDF</b
+                ><small>Find answers with page citations</small></button
+              ><button id="todo">
+                <i data-i="clipboard-check"></i><b>Plan a revisit</b
+                ><small>Create a follow-up task</small>
+              </button>
+            </div>
+          </section>
+          <div id="thread" aria-live="polite"></div>
+        </div>
+      </div>
+      <div class="container composer">
+        <div id="notice" role="status"></div>
+        <form>
+          <textarea
+            rows="2"
+            maxlength="1800"
+            aria-label="Message"
+            placeholder="Ask Fieldwise anything…"
+          ></textarea>
+          <div class="bar">
+            <button
+              type="button"
+              title="Attach PDF or text"
+              aria-label="Attach PDF or text"
+              data-i="paperclip"
+              id="clip"
+            ></button
+            ><label
+              ><i data-i="book-open"></i
+              ><select aria-label="Answer source" id="scope">
+                <option value="field">Field handbook</option>
+                <option value="general">General chat</option>
+              </select></label
+            ><button type="button" id="tools">
+              <i data-i="sparkles"></i>Tools
+            </button>
+            <div class="space"></div>
+            <button id="send" aria-label="Send" data-i="arrow-up"></button>
+          </div>
+        </form>
+        <footer>
+          Sample handbook · Check sources before acting · Files stay in this tab
+        </footer>
+      </div>
+    </main>
+    <dialog>
+      <div class="bar">
+        <h2></h2>
+        <div class="space"></div>
+        <button aria-label="Close" data-i="x" id="close"></button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+    <input hidden type="file" accept=".pdf,.txt,.md" id="file" />
+    <script src="icons.js"></script>
+    <script src="engine.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
