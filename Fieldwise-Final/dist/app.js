@@ -37,6 +37,17 @@ for (let i = 0; i < 27; i++) {
 }
 terrain.innerHTML +=
   '<path d="M68 109Q115 52 179 111T281 67" fill="none" stroke="#226746" stroke-width="2" stroke-dasharray="5 5"/><circle cx="68" cy="109" r="6" fill="#21684a"/><circle cx="281" cy="67" r="9" fill="#a5cd7c"/><path d="M281 66Q260 42 260 30a21 21 0 1 1 42 0Q302 42 281 66" fill="#21684a"/><circle cx="281" cy="30" r="8" fill="#def7b1"/>';
+// Fictional training example. The sample PDF only specifies the colour and deadline.
+const receiptSteps = [
+  "Sample process: Ask the shopkeeper for a receipt after payment. Check the shop name, date and amount. Keep a readable copy. For the sample reimbursement claim, submit the blue receipt within 48 hours.",
+  "उदाहरण प्रक्रिया: भुगतान के बाद दुकानदार से रसीद लें। दुकान का नाम, तारीख और रकम जाँचें। साफ़ कॉपी रखें। इस उदाहरण में खर्च की वापसी के लिए नीली रसीद 48 घंटे के अंदर जमा करें।",
+  "Sample process: Payment ke baad dukaan wale se receipt lo. Shop ka naam, date aur amount check karo. Clear copy rakho. Is sample claim ke liye blue receipt 48 hours ke andar submit karo."
+];
+docs.push(["Receipt collection · sample procedure", "receipt bill invoice reimbursement claim", receiptSteps[0]]);
+index.push(words(docs.at(-1).join(" ")));
+hi.push(receiptSteps[1]);
+mix.push(receiptSteps[2]);
+$("#count").textContent = docs.length;
 const dialog = $("dialog"),
   body = $("#content"),
   scope = $("#scope"),
@@ -97,7 +108,7 @@ function selectChat(c) {
   input.value = "";
   note("");
   thread.replaceChildren();
-  setScope(c?.scope || "field");
+  setScope(c?.scope || (scope.value === "general" ? "general" : "field"));
   $("#home").hidden = !!c;
   if (c) c.turns.forEach(render);
   historyList();
@@ -128,10 +139,26 @@ function render(t) {
       setScope("general");
       ask(t.q);
     });
+  if (t.action === "receipt") btn(p,"book-open","Show sample collection steps",()=>{setScope("field");ask(t.q)});
   if (t.action === "task")
     btn(p, "plus", "Review task", () => taskForm(t.task));
   if (t.action === "weather") btn(p, "cloud-sun", "Choose city", weather);
-  if (t.action === "model") btn(p, "cpu", "AI models", models);
+  if (t.action === "model" && !llm && !backend) {
+    const retry = btn(p, "message-square", "Enable General chat & answer (~500 MB)", async () => {
+      if (busy || loading) return note("Please wait until the current operation finishes.");
+      if (!llm && !backend) {
+        models();
+        const download = $("#content [data-model=chat]");
+        if (!download) return;
+        await download.onclick();
+      }
+      if ((llm || backend) && retry.isConnected && !busy && (!dialog.open || $("h2").textContent === "AI models")) {
+        dialog.close();
+        setScope("general");
+        await ask(t.q);
+      }
+    });
+  } else if (t.action === "model") btn(p, "cpu", "AI models", models);
   if (t.action === "examples") btn(p, "book-open", "Browse handbook", library);
   if (t.hits?.length && t.scope === "field")
     btn(p, "list-checks", "Create follow-up", () =>
@@ -185,7 +212,7 @@ function library() {
       chats = chats.filter((c) => !c.turns.some((t) => t.scope === id));
       if (!chats.includes(current) || current?.scope === id) selectChat();
       for (let c of chats) if (c.scope === id) c.scope = "field";
-      $("#count").textContent = 9 + files.size;
+      $("#count").textContent = book.length + files.size;
       historyList();
       library();
     });
@@ -238,7 +265,7 @@ $("#file").onchange = async (e) => {
     files.set(id, { name: f.name, items, pages });
     scope.add(new Option(f.name, id));
     setScope(id);
-    $("#count").textContent = 9 + files.size;
+    $("#count").textContent = book.length + files.size;
     note(
       f.name +
         " · " +
@@ -456,6 +483,7 @@ function models() {
         }
       },
     );
+    b.dataset.model = type;
     b.disabled = loading || ready;
   }
   el(p, "p", modelStatus).id = "progress";
@@ -476,7 +504,7 @@ $("#guide").onclick = () => {
   el(
     p,
     "p",
-    "An independent demo with nine fictional field procedures. Use the source picker to switch between the handbook, one of your files and general chat.",
+    "An independent demo with ten fictional field procedures. Use the source picker to switch between the handbook, one of your files and general chat.",
   );
   for (let [title, text] of [
     [
@@ -561,7 +589,7 @@ async function respond(q, s, turns) {
   }
   let prior = turns.filter((x) => x.scope === s).slice(-3),
     last = prior.at(-1),
-    query = normalize(raw);
+    query = normalize(raw.replace(/\b(receipts?|reciepts?|recepits?|rashid|rasid|raseed|rasheed|invoices?|bills?)\b|रसीद|बिल/g, "receipt"));
   if (
     /^(what next|what about that|tell me more|explain (it|that)|and then|then what|aur bata|phir kya|फिर क्या|repeat|more|why|what should i do next)/.test(
       clean,
@@ -586,13 +614,14 @@ async function respond(q, s, turns) {
         (_, i) => items[Math.floor((i * items.length) / size)],
       );
     } else {
-      const base = s === "field" ? retrieve(query) : [],
+      const receiptQuery = /\b(receipt|reimbursement)\b/.test(query);
+      const base = s === "field" ? retrieve(receiptQuery ? "receipt reimbursement" : query) : [],
         scores =
           s === "field"
             ? items.map((_, i) => base.find((x) => x.i === i)?.score || 0)
             : lexical(query, items);
       let dense = [];
-      if (semantic && !backend) {
+      if (semantic && !backend && !(s === "field" && receiptQuery)) {
         try {
           dense = await ai.rank(query, items);
         } catch {
@@ -628,15 +657,12 @@ async function respond(q, s, turns) {
       }
     }
     if (!hits.length && s === "field" && (llm || backend))
-      return reply(
-        "No matching handbook passage. Switch to General chat to ask without a handbook source.",
-        "general",
-      );
+      return respond(q,"general",turns);
     if (!hits.length)
       return reply(
         s === "field"
           ? local(
-              "I couldn’t find a matching field procedure. For other topics, select General chat and enable Qwen.",
+              "This question is outside the sample handbook. For a general answer, load Qwen on your device using the button below.",
               "इस विषय पर प्रक्रिया नहीं मिली। दूसरे सवालों के लिए General chat चुनें।",
               "Handbook mein match nahi mila. Dusre topics ke liye General chat select karo.",
             )
@@ -644,6 +670,15 @@ async function respond(q, s, turns) {
         s === "field" ? "model" : null,
       );
     t.hits = hits;
+    if (s === "field" && hits[0]?.i === book.length - 1) {
+      t.mode = "FIELD HANDBOOK · SAMPLE";
+      return reply(local(...receiptSteps) + " [1]");
+    }
+    if (files.has(s) && /\breceipt\b/.test(query) && /process|steps|how|kaise|kese/.test(raw) &&
+        hits.length === 1 && /^Reimbursement requires the blue receipt within 48 hours\.?$/i.test(hits[0].text.trim())) {
+      t.mode = "DOCUMENT SEARCH";
+      return reply(hits[0].text + " [1] The document does not describe how to collect it. Switch to Field handbook for an example procedure.", "receipt");
+    }
   }
   if (llm || backend) {
     try {
@@ -782,3 +817,4 @@ $("#sample").onclick = () => {
   ask("My GPS pin is in the wrong place. What should I do?");
 };
 selectChat();
+
