@@ -1,5 +1,5 @@
 # Fieldwise
-[Live demo](https://fieldwise-rag-sl26.optimisticpony16.chatgpt.site)
+[Live demo](https://fieldwise-ai-five.vercel.app/)
 
 A browser-first field assistant with an optional single-user Python service. The handbook is fictional. Do not use these procedures as official company policy.
 
