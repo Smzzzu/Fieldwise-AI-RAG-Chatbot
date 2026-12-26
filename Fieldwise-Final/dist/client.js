@@ -52,3 +52,13 @@ export const rank = (q, items) =>
   fallback ? fallback.rank(q, items) : send("rank", [q, items]);
 export const generate = (messages) =>
   fallback ? fallback.generate(messages) : send("generate", [messages]);
+
+// End an automatic model download without interrupting the page.
+export function stopWorker() {
+  if (!worker) return;
+  worker.terminate();
+  worker = null;
+  active = false;
+  for (const call of calls.values()) call.reject(new Error("Stopped"));
+  calls.clear();
+}

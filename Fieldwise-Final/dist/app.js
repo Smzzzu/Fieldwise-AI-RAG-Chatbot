@@ -134,31 +134,11 @@ function render(t) {
       h.text,
     ),
   );
-  if (t.action === "general")
-    btn(p, "message-square", "Ask in General chat", () => {
-      setScope("general");
-      ask(t.q);
-    });
+  if (t.action === "retry") btn(p,"message-square","Retry",()=>ask(t.q));
   if (t.action === "receipt") btn(p,"book-open","Show sample collection steps",()=>{setScope("field");ask(t.q)});
   if (t.action === "task")
     btn(p, "plus", "Review task", () => taskForm(t.task));
   if (t.action === "weather") btn(p, "cloud-sun", "Choose city", weather);
-  if (t.action === "model" && !llm && !backend) {
-    const retry = btn(p, "message-square", "Enable General chat & answer (~500 MB)", async () => {
-      if (busy || loading) return note("Please wait until the current operation finishes.");
-      if (!llm && !backend) {
-        models();
-        const download = $("#content [data-model=chat]");
-        if (!download) return;
-        await download.onclick();
-      }
-      if ((llm || backend) && retry.isConnected && !busy && (!dialog.open || $("h2").textContent === "AI models")) {
-        dialog.close();
-        setScope("general");
-        await ask(t.q);
-      }
-    });
-  } else if (t.action === "model") btn(p, "cpu", "AI models", models);
   if (t.action === "examples") btn(p, "book-open", "Browse handbook", library);
   if (t.hits?.length && t.scope === "field")
     btn(p, "list-checks", "Create follow-up", () =>
@@ -173,16 +153,12 @@ function setScope(s) {
     s === "general"
       ? "Ask a general question…"
       : s === "field"
-        ? "Ask about field operations…"
+        ? "Ask Fieldwise anything…"
         : "Ask about your file…";
   note("");
 }
 scope.onchange = () => {
   setScope(scope.value);
-  if (scope.value === "general" && !llm && !backend)
-    note(
-      "General answers require a local language model. Open AI models to enable it.",
-    );
 };
 function pick() {
   dialog.close();
@@ -221,7 +197,7 @@ function library() {
     setScope("field");
     dialog.close();
   });
-  book.forEach((h) => details(p, h.title, h.text));
+  book.forEach((h) => details(p, h.title, h === book.at(-1) ? [h.text, ...Object.values(receiptAdvice).map(a => a[0])].join(" ") : h.text));
 }
 $("#library").onclick = library;
 $("#file").onchange = async (e) => {
@@ -504,7 +480,7 @@ $("#guide").onclick = () => {
   el(
     p,
     "p",
-    "An independent demo with ten fictional field procedures. Use the source picker to switch between the handbook, one of your files and general chat.",
+    "An independent demo with ten fictional field procedures. Auto searches the handbook first and answers other questions locally. You can also select a file to limit answers to its contents.",
   );
   for (let [title, text] of [
     [
@@ -517,7 +493,7 @@ $("#guide").onclick = () => {
     ],
     [
       "3 · Answer and verify",
-      "By default you get handbook steps or document excerpts. Optional Qwen uses retrieved passages and recent turns to generate answers. Open a source to verify it. General chat has no document evidence.",
+      "By default you get handbook steps or document excerpts. General questions can automatically load a local model from Hugging Face (about 500 MB). It also uses recent messages for context. Open a source to verify it. General chat has no document evidence.",
     ],
     [
       "4 · Use tools",
@@ -541,7 +517,115 @@ $("#tools").onclick = () => {
   });
   btn(p, "cpu", "AI models", models);
 };
+// Resolve short follow-ups only against the immediately preceding handbook topic.
+const receiptAdvice = {
+  refused: [
+    "If the shopkeeper refuses, ask once whether a digital receipt is available. If they still say no, don’t insist. Note the shop, date and amount, keep any payment confirmation and ask your supervisor what alternative proof is accepted. Don’t mark the receipt as collected.",
+    "दुकानदार मना करे तो एक बार डिजिटल रसीद के बारे में पूछें। फिर भी मना करे तो ज़ोर न दें। दुकान का नाम, तारीख और रकम लिखें। भुगतान का प्रमाण संभालें और सुपरवाइज़र से पूछें कि कौन सा दूसरा प्रमाण मान्य है। रसीद मिली हुई दर्ज न करें।",
+    "Shopkeeper mana kare toh ek baar digital receipt ke liye poochho. Phir bhi mana kare toh insist mat karo. Shop ka naam, date aur amount note karo, payment proof sambhalo aur supervisor se poochho ki kaunsa alternative proof chalega. Receipt collected mark mat karo."
+  ],
+  proof: [
+    "Keep the transaction ID or payment confirmation if available. For cash, note the shop, date and amount. Ask your supervisor whether that proof is acceptable before submitting a claim.",
+    "ट्रांज़ैक्शन आईडी या भुगतान का प्रमाण संभालें। नकद भुगतान के लिए दुकान, तारीख और रकम लिखें। दावा करने से पहले सुपरवाइज़र से पूछें कि क्या यह प्रमाण मान्य है।",
+    "Transaction ID ya payment confirmation sambhalo. Cash diya hai toh shop, date aur amount note karo. Claim se pehle supervisor se confirm karo ki proof chalega ya nahi."
+  ],
+  deadline: [
+    "The sample claim requires the blue receipt within 48 hours. If you can’t get it, contact your supervisor before the deadline.",
+    "इस उदाहरण में नीली रसीद 48 घंटे में जमा करनी है। रसीद न मिले तो समय सीमा से पहले सुपरवाइज़र से बात करें।",
+    "Sample claim ke liye blue receipt 48 hours mein submit karo. Na mile toh deadline se pehle supervisor se baat karo."
+  ]
+};
+function receiptIntent(query, previous) {
+  const direct = /\b(receipt|reimbursement)\b/.test(query);
+  const related = previous?.hits?.[0]?.title === "Receipt collection · sample procedure";
+  if (!direct && (!related || /\b(gps|photo|survey|interview|consent|address|network|offline|customer|respondent|salary|job|loan)\b/.test(query))) return;
+  if (/\b(refus\w*|den(y|ies|ied)|declin\w*|says? no|said no|won.t give|doesn.t give|not giv\w*|no receipt|mana|mna|nahi (de|di|mili)\w*|nhi (de|di|mili)\w*)\b|मना|नहीं दे/.test(query) || /^(what if |if |and )?(he |she |they )?(still )?no$/.test(query)) return "refused";
+  if (/\b(proof|evidence|cash|upi|screenshot|transaction id|alternative|payment confirmation)\b|सबूत|नकद/.test(query)) return "proof";
+  if (/\b(deadline|how long|how soon|how many hours|kab tak|kitne ghante|time limit)\b|कब तक/.test(query)) return "deadline";
+  if (related && /^(what next|then what|phir kya|aur bata|what should i do next|फिर क्या)$/.test(query) && previous.receiptIntent === "refused") return "proof";
+}
 const local = (a, b, c) => [a, b, c][$("#lang").selectedIndex];
+// Small offline answers avoid a model download for common introductory questions.
+function instant(q) {
+  const math = q.match(/^(?:(?:what is|calculate|solve) )?(-?\d+(?:\.\d+)?)\s*([+*/x×÷-])\s*(-?\d+(?:\.\d+)?)$/);
+  if (math) {
+    const [,a,op,b]=math, x=Number(a), y=Number(b);
+    const n=op==="+"?x+y:op==="-"?x-y:"/÷".includes(op)?x/y:x*y;
+    if (Number.isFinite(n)) return String(Number(n.toPrecision(14)));
+    if (!y && "/÷".includes(op)) return "Division by zero is undefined.";
+  }
+  const topic=q.replace(/^(?:please )?(?:what (?:is|are)|what's|define|explain|tell me about|who is|how does) (?:an? |the )?/,"").replace(/ (?:in simple words|kya hai|kya h|work|works)$/,"");
+  return new Map([
+    ["rag","RAG stands for retrieval-augmented generation. The system finds relevant passages, adds them to the question and asks a language model to answer from that evidence. For example, it can look up a receipt deadline in a handbook and cite the passage. Fieldwise can also show the passage directly."],
+    ["ai","Artificial intelligence is software that can perform tasks such as understanding language, recognizing images or making predictions. A field app might use it to detect blurry photos."],
+    ["ai models","AI models learn patterns from examples and apply them to new inputs. An embedding model can find similar documents, while a language model can write an answer using those documents."],
+    ["agentic ai","Agentic AI uses a goal to decide what to do next, use tools and check the result. For example, an agent could look up a missed visit, find available time slots and ask for approval before scheduling a revisit."],
+    ["llm","A large language model learns patterns from text and generates a response one token at a time. It can make mistakes, so a document assistant should show its sources."],
+    ["machine learning","Machine learning uses examples to learn patterns for predictions. A model trained on labeled photos can predict whether a new photo is blurry."],
+    ["python","Python is a programming language used for automation, web applications and machine learning. For example, print(2 + 3) displays 5."],
+    ["fieldwise","Fieldwise is Sameer Lokwani’s portfolio demo. It searches sample field procedures and uploaded documents, helps plan follow-ups and answers general questions locally."],
+    ["anaxee","Anaxee Digital Runners connects businesses with field workers for on-ground tasks such as surveys and verification. Fieldwise is an independent demo with sample procedures."],
+    ["capital of india","New Delhi is the capital of India."],
+    ["capital of france","Paris is the capital of France."]
+  ]).get(topic.replace(/^artificial intelligence$/,"ai").replace(/^retrieval[- ]augmented generation$/,"rag").replace(/^large language model$/,"llm"));
+}
+async function generalAnswer(q,s,turns) {
+  const result = (answer,mode="GENERAL · LOCAL")=>({q,scope:s,mode,answer,general:true});
+  const quick=instant(q.trim().toLowerCase().replace(/[?!.]+$/,""));
+  if(quick) return result(quick);
+  const history=[];
+  for(const turn of turns.slice(-3)){
+    if(!["general","field"].includes(turn.scope)||turn.failed){history.length=0;continue}
+    history.push({role:"user",content:turn.q.slice(0,300)},{role:"assistant",content:turn.answer.slice(0,500)});
+  }
+  const system="You are Fieldwise. Answer the user's question directly and briefly in "+($("#lang").selectedOptions?.[0]?.textContent||"English")+". Use earlier messages only when relevant. You have no live data. Never invent company policies or claim to have performed actions.";
+  const messages=[{role:"system",content:system},...history,{role:"user",content:q.slice(0,2500)}];
+  let cancelled=false;
+  try {
+    if(!llm&&!backend && globalThis.LanguageModel){
+      try {
+        if(await LanguageModel.availability()==="available"){
+          const session=await LanguageModel.create({initialPrompts:messages.slice(0,-1)});
+          try {const out=await session.prompt(q);if(out.trim())return result(out,"BROWSER AI")}finally{session.destroy()}
+        }
+      } catch {}
+    }
+    if(!llm&&!backend){
+      if(loading) throw Error("busy");
+      loading=true;
+      try {
+        const progress = text => {
+          note(text);
+          const stop=el($("#notice"),"button","Stop");
+          stop.type="button";
+          stop.style.cssText="display:inline-block;margin-left:10px;text-decoration:underline";
+          stop.onclick=()=>{
+            cancelled=true;
+            ai?.stopWorker?.();
+            semantic=false;
+            $("#status span").textContent="Local search";
+            note("");
+          };
+        };
+        progress("Preparing local AI · first download about 500 MB…");
+        ai=await import("./client.js");
+        if(cancelled) throw Error("Stopped");
+        await ai.load("chat",p=>{
+          if(p.status==="progress" && p.file?.endsWith(".onnx"))
+            progress("Loading local AI · "+Math.round(p.progress)+"% · first download about 500 MB…");
+        });
+        llm=true;
+        $("#status span").textContent="Local AI";
+      } finally {loading=false}
+    }
+    note("Writing an answer on this device…");
+    const out=backend?(await api("generate",messages)).answer:await ai.generate(messages);
+    if(out?.trim()) return result(out,"GENERAL · AI • CHECK FACTS");
+  } catch {}
+  if(cancelled) return {...result("Download stopped.","GENERAL"),failed:true,action:"retry"};
+  return {...result("The local AI couldn’t finish on this device. Check your connection and available memory, then retry.","GENERAL · INTERRUPTED"),failed:true,action:"retry"};
+}
+
 async function respond(q, s, turns) {
   let t = { q, scope: s, mode: "ASSISTANT" },
     reply = (answer, action) => ({ ...t, answer, action });
@@ -564,7 +648,7 @@ async function respond(q, s, turns) {
     return reply(local("You’re welcome!", "खुशी हुई!", "Khushi hui!"));
   if (/^(who are you|help|what can you do)$/.test(clean))
     return reply(
-      "I’m Fieldwise. Ask about field visits, attach a document, create a task or check the weather. Enable a language model for general questions.",
+      "I’m Fieldwise. Ask about field visits, attach a document, create a task or check the weather. You can also ask general questions here.",
       "examples",
     );
   if (
@@ -587,9 +671,23 @@ async function respond(q, s, turns) {
       "task",
     );
   }
+  if (s==="general") return generalAnswer(q,s,turns);
+  if (s==="field" && (instant(clean) || (turns.at(-1)?.general && /^(why|how so|explain (it|that)|tell me more|give (me )?an example|more|aur bata|what about that)\b/.test(clean))))
+    return generalAnswer(q,s,turns);
   let prior = turns.filter((x) => x.scope === s).slice(-3),
     last = prior.at(-1),
     query = normalize(raw.replace(/\b(receipts?|reciepts?|recepits?|rashid|rasid|raseed|rasheed|invoices?|bills?)\b|रसीद|बिल/g, "receipt"));
+  if (s === "field") {
+    const intent = receiptIntent(query.replace(/[?!.]+$/, ""), turns.at(-1)?.scope === s ? turns.at(-1) : null);
+    if (intent) {
+      const advice = receiptAdvice[intent];
+      t.receiptIntent = intent;
+      t.query = "receipt reimbursement";
+      t.mode = "FIELD HANDBOOK · SAMPLE";
+      t.hits = [{...book.at(-1), text: advice[0]}];
+      return reply(local(...advice) + " [1]");
+    }
+  }
   if (
     /^(what next|what about that|tell me more|explain (it|that)|and then|then what|aur bata|phir kya|फिर क्या|repeat|more|why|what should i do next)/.test(
       clean,
@@ -656,19 +754,8 @@ async function respond(q, s, turns) {
         await api("index").catch(() => {});
       }
     }
-    if (!hits.length && s === "field" && (llm || backend))
-      return respond(q,"general",turns);
-    if (!hits.length)
-      return reply(
-        s === "field"
-          ? local(
-              "This question is outside the sample handbook. For a general answer, load Qwen on your device using the button below.",
-              "इस विषय पर प्रक्रिया नहीं मिली। दूसरे सवालों के लिए General chat चुनें।",
-              "Handbook mein match nahi mila. Dusre topics ke liye General chat select karo.",
-            )
-          : "No matching passage found in this file. Try a term from the document.",
-        s === "field" ? "model" : null,
-      );
+    if (!hits.length && s === "field") return generalAnswer(q,s,turns);
+    if (!hits.length) return reply("No matching passage found in this file. Try a term from the document.");
     t.hits = hits;
     if (s === "field" && hits[0]?.i === book.length - 1) {
       t.mode = "FIELD HANDBOOK · SAMPLE";
@@ -725,16 +812,6 @@ async function respond(q, s, turns) {
       note("Generation unavailable. Check the model and device memory.");
     }
   }
-  if (s === "general" && (backend || llm))
-    return reply(
-      "Generation failed. Check your local model and available memory.",
-      "model",
-    );
-  if (s === "general")
-    return reply(
-      "Enable Qwen for general conversation. Handbook and document search work without downloads.",
-      "model",
-    );
   t.mode =
     s === "field"
       ? "FIELD HANDBOOK"
@@ -818,3 +895,5 @@ $("#sample").onclick = () => {
 };
 selectChat();
 
+scope.querySelector('option[value="field"]').textContent="Auto";
+$("footer").textContent="Sample handbook · General AI may download ~500 MB on first use · Files stay in this tab";
